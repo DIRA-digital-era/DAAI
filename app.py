@@ -1,9 +1,25 @@
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from importlib import import_module
 from services.model_loader import load_model_bg
 import threading
 
 app = FastAPI(title="Crop Inspection Module")
+
+# --------------------------
+# CORS Configuration
+# --------------------------
+origins = [
+    "*",
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 # --------------------------

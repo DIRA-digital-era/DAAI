@@ -54,8 +54,8 @@ except Exception as e:
 # --------------------------
 # Model Configuration
 # --------------------------
-EMBEDDING_DIM = 1536
-# Using Flan-T5-base instead of heavy Mistral model
+EMBEDDING_DIM = 1280  # EfficientNet-B1 output
+# Using Flan-T5-small for < 400MB constraint
 TRANSFORMERS_MODEL = os.getenv("TRANSFORMERS_MODEL", "google/flan-t5-small")
 
 print(f"[MODEL INFO] Using transformer model: {TRANSFORMERS_MODEL}")

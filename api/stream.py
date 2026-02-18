@@ -99,24 +99,30 @@ async def websocket_inspect(ws: WebSocket):
             await ws.close()
             return
 
-        # --- Stage 1: retrieval ---
-        await ws.send_json({"stage": "retrieval_started"})
+        # --- Stage 1: Preprocessing ---
+        await ws.send_json({"status": "processing", "step": "preprocessing", "message": "Processing input data..."})
+        
+        # --- Stage 2: Embedding ---
+        await ws.send_json({"status": "processing", "step": "embedding", "message": "Generating vector embedding..."})
+        # (Embedding is already done above, but we signal the step for UI)
+        
+        # --- Stage 3: Retrieval ---
+        await ws.send_json({"status": "processing", "step": "retrieving", "message": "Searching database for matches..."})
         retrieved = rag_lookup(emb, top_k=3)
-        await ws.send_json({"stage": "retrieved", "data": retrieved})
+        await ws.send_json({"status": "processing", "step": "retrieved", "data": retrieved})
 
-        # --- Stage 2: rerank ---
-        await ws.send_json({"stage": "rerank_started"})
+        # --- Stage 4: Reranking ---
+        await ws.send_json({"status": "processing", "step": "analyzing", "message": "Refining candidates..."})
         reranked = rerank_candidates(new_obs, retrieved, temperature=0.0)
-        await ws.send_json({"stage": "reranked", "data": reranked})
-
-        # --- Stage 3: generator with heartbeat streaming ---
-        await ws.send_json({"stage": "generator_started"})
+        
+        # --- Stage 5: Generator ---
+        await ws.send_json({"status": "processing", "step": "generating", "message": "Synthesizing diagnosis..."})
         start_gen = time.time()
 
         # heartbeat task
         async def heartbeat():
             while True:
-                await ws.send_json({"stage": "generator_heartbeat", "data": "thinking..."})
+                await ws.send_json({"status": "processing", "step": "generating", "message": "Thinking..."})
                 await asyncio.sleep(HEARTBEAT_INTERVAL)
 
         hb_task = asyncio.create_task(heartbeat())
@@ -138,14 +144,14 @@ async def websocket_inspect(ws: WebSocket):
             final_text = json.dumps(final, ensure_ascii=False)
             for i in range(0, len(final_text), CHUNK_SIZE):
                 chunk = final_text[i:i + CHUNK_SIZE]
-                await ws.send_json({"stage": "generator_chunk", "data": chunk})
+                await ws.send_json({"status": "streaming", "chunk": chunk})
                 await asyncio.sleep(0.02)  # yield to network
 
-            await ws.send_json({"stage": "generator_final", "data": final})
+            await ws.send_json({"status": "complete", "result": final})
 
             # debug includes generation latency
             debug["generation_latency_s"] = round(end_gen - start_gen, 3)
-            await ws.send_json({"stage": "debug", "data": debug})
+            await ws.send_json({"status": "debug", "data": debug})
 
         except Exception as e:
             hb_task.cancel()
@@ -153,7 +159,7 @@ async def websocket_inspect(ws: WebSocket):
                 await hb_task
             except asyncio.CancelledError:
                 pass
-            await ws.send_json({"stage": "generator_error", "error": str(e)})
+            await ws.send_json({"status": "error", "message": str(e)})
 
         await ws.close()
 

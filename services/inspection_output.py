@@ -11,6 +11,7 @@ from services.reranker import rerank_candidates
 from services.fallback_store import MEM_STORE
 from transformers import pipeline
 from config import TRANSFORMERS_MODEL
+from services.sensor_processing import process_sensor_readings
 
 log = logging.getLogger(__name__)
 
@@ -139,6 +140,9 @@ NEW OBSERVATION:
 TOP CANDIDATE CASES:
 {cases}
 
+RECENT SENSOR READINGS:
+{sensor_readings}
+
 Output JSON STRICTLY with the following schema:
 {{
   "health_status": "healthy" | "suspect" | "unhealthy",
@@ -156,7 +160,7 @@ Output JSON STRICTLY with the following schema:
 ###############################################
 # MODEL OUTPUT GENERATION
 ###############################################
-def generate_final_json_with_model(new_obs: Dict[str, Any], top_retrieved: List[Dict[str, Any]], reasoning_logs: List[str]) -> Dict[str, Any]:
+def generate_final_json_with_model(new_obs: Dict[str, Any], top_retrieved: List[Dict[str, Any]], sensor_data: List[Dict[str, Any]], reasoning_logs: List[str]) -> Dict[str, Any]:
     reasoning_logs.append("Preparing observation JSON for model input.")
     crop = new_obs.get("crop") or "unknown"
     symptom = new_obs.get("symptom") or new_obs.get("symptoms") or "unspecified"
@@ -167,6 +171,8 @@ def generate_final_json_with_model(new_obs: Dict[str, Any], top_retrieved: List[
 
     cases_text = json.dumps(cases_clean, ensure_ascii=False)
 
+    sensor_text = json.dumps(sensor_data, ensure_ascii=False) if sensor_data else "No recent sensor data available."
+
     prompt = GEN_PROMPT_TEMPLATE.format(
         new_obs=_sanitize_text(json.dumps({
             "crop": crop,
@@ -174,6 +180,7 @@ def generate_final_json_with_model(new_obs: Dict[str, Any], top_retrieved: List[
             "location": location
         }, ensure_ascii=False)),
         cases=cases_text,
+        sensor_readings=sensor_text,
         top_k=len(cases_clean)
     )
     reasoning_logs.append("Prompt prepared for model generation.")
@@ -236,9 +243,9 @@ def generate_final_json_fallback(new_obs: Dict[str, Any], top_retrieved: List[Di
 ###############################################
 # MAIN GENERATION
 ###############################################
-def generate_final_json(new_obs: Dict[str, Any], top_retrieved: List[Dict[str, Any]], reasoning_logs: List[str]) -> Dict[str, Any]:
+def generate_final_json(new_obs: Dict[str, Any], top_retrieved: List[Dict[str, Any]], sensor_data: List[Dict[str, Any]], reasoning_logs: List[str]) -> Dict[str, Any]:
     if _ensure_gen_model_loaded():
-        model_out = generate_final_json_with_model(new_obs, top_retrieved, reasoning_logs)
+        model_out = generate_final_json_with_model(new_obs, top_retrieved, sensor_data, reasoning_logs)
         if model_out:
             return model_out
     return generate_final_json_fallback(new_obs, top_retrieved, reasoning_logs)
@@ -273,7 +280,17 @@ def inspect_and_produce(new_obs: Dict[str, Any], top_k: int = 3) -> Dict[str, An
     confidence = _estimate_confidence(best_score, avg_score, best_dist)
     reasoning_logs.append(f"Estimated confidence: {confidence}")
 
-    final_json = generate_final_json(new_obs, fused, reasoning_logs)
+    reasoning_logs.append("Fetching recent sensor readings.")
+    sensor_data = []
+    if new_obs.get("image_id"):
+        try:
+             sensor_data = process_sensor_readings(new_obs["image_id"])
+             reasoning_logs.append(f"Retrieved {len(sensor_data)} sensor readings.")
+        except Exception as e:
+             log.warning(f"Failed to retrieve sensor readings: {e}")
+             reasoning_logs.append("Sensor data retrieval failed.")
+
+    final_json = generate_final_json(new_obs, fused, sensor_data, reasoning_logs)
     reasoning_logs.append("Final JSON generated.")
 
     if "confidence" not in final_json:

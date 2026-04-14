@@ -15,12 +15,14 @@ from PIL import Image
 # Add project root to path
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from services.embedding_image import _ensure_model_loaded, _model, _preprocess, embed_image_from_bytes
+import services.embedding_image as ei
+from services.embedding_image import _ensure_model_loaded, _preprocess, embed_image_from_bytes
 
 # Configuration
-DATASET_PATH = "d:/DIRA/DAAI/PlantVillage-Dataset/raw/color"  # Verify this path
-INDEX_PATH = "d:/DIRA/DAAI/agrichain.index"
-DB_PATH = "d:/DIRA/DAAI/agrichain.db"
+BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+DATASET_PATH = os.path.join(BASE_DIR, "PlantVillage-Dataset", "raw", "color")
+INDEX_PATH = os.path.join(BASE_DIR, "agrichain.index")
+DB_PATH = os.path.join(BASE_DIR, "agrichain.db")
 BATCH_SIZE = 32
 EMBEDDING_DIM = 1280
 
@@ -56,8 +58,8 @@ def build_index():
     c = conn.cursor()
     
     # Load Model
-    _ensure_model_loaded()
-    model = _model.to("cpu") # Ensure CPU
+    ei._ensure_model_loaded()
+    model = ei._model.to("cpu") # Ensure CPU
     model.eval()
 
     vector_id_counter = 0
